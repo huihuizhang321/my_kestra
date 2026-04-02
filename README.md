@@ -248,3 +248,14 @@ Give our repository a star to stay informed about the latest features and update
 ---
 
 Thank you for considering Kestra for your workflow orchestration needs. We can't wait to see what you'll build!
+
+## build in local mode
+./gradlew build -x test -x dependencyCheckAnalyze -x setupHooks  --max-workers=2
+
+## run in local mode
+java -Dmicronaut.server.port=8081 -jar ./build/libs/kestra-2.0.0-SNAPSHOT.jar server local
+
+java -Dmicronaut.server.port=8081 \
+  -jar ./build/libs/kestra-2.0.0-SNAPSHOT.jar server local 2>&1 | tee kestra.log
+
+

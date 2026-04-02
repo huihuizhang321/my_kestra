@@ -172,6 +172,16 @@ kestra:
     multiplier: 2.0
     delay: 1s
     maxDelay: ""
+    
+  ai:
+    providers:
+      - type: minimax
+        id: minimax-provider
+        is-default: true
+        configuration:
+          api-key: XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+          model: MiniMax-M2.5
+          base-url: https://api.minimaxi.com/v1
 
   server:
     basic-auth:

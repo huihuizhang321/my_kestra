@@ -13,6 +13,9 @@ import io.kestra.core.utils.VersionProvider;
 import io.kestra.webserver.services.ai.api.ApiAiService;
 import io.kestra.webserver.services.ai.gemini.GeminiAiService;
 import io.kestra.webserver.services.ai.gemini.GeminiConfiguration;
+import io.kestra.webserver.services.ai.openai.OpenAiAiService;
+import io.kestra.webserver.services.ai.openai.OpenAiCompatibleProvider;
+import io.kestra.webserver.services.ai.openai.OpenAiConfiguration;
 import io.kestra.webserver.services.posthog.PosthogService;
 
 import io.micronaut.core.value.PropertyResolver;
@@ -49,6 +52,8 @@ public class AiServiceManager {
         );
 
         String legacyType = propertyResolver.get("kestra.ai.type", String.class).orElse(null);
+        log.debug("Legacy AI provider configuration detected with type '{}'. This configuration method is deprecated and will be removed in future versions. Please migrate to the new configuration format under 'kestra.ai.providers'.", legacyType);
+
         if (legacyType != null) {
             Map<String, Object> rawConfig = propertyResolver.get("kestra.ai." + legacyType, Map.class).orElse(null);
 
@@ -85,10 +90,12 @@ public class AiServiceManager {
                     defaultProviderId = provider.id();
                 }
                 aiServices.put(provider.id(), aiService);
+                log.warn("AI service used for provider '{}'", provider.id());
             }
         } else {
             defaultProviderId = "api";
             aiServices.put(defaultProviderId, new ApiAiService(apiHttpClient.toBlocking(), instanceService));
+            log.warn("defaultProviderId  '{}'", defaultProviderId);
         }
     }
 
@@ -101,27 +108,40 @@ public class AiServiceManager {
         PosthogService posthogService,
         List<dev.langchain4j.model.chat.listener.ChatModelListener> listeners) {
         String type = provider.type();
+        log.warn("Configuration is null for type: {}", type);
+        log.warn("provider: {}", provider);
         Map<String, Object> configMap = provider.configuration();
         if (configMap == null) {
             log.warn("Configuration is null for provider {}", provider.id());
             return null;
         }
 
-        if (!"gemini".equals(type)) {
-            throw new IllegalArgumentException(
-                "Unsupported AI provider type '" + type + "' for Kestra OSS. Only 'gemini' is supported. " +
-                "Other providers (openai, anthropic, ollama, etc.) require Kestra Enterprise Edition."
-            );
-        }
-
         try {
             ObjectMapper mapper = JacksonMapper.ofJson().copy()
                 .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
-            GeminiConfiguration geminiConfig = mapper.convertValue(configMap, GeminiConfiguration.class);
-            return new GeminiAiService(
-                pluginRegistry, jsonSchemaGenerator, versionProvider, instanceService, posthogService, namespaceContextTool, provider.displayName(), listeners, geminiConfig
+            if ("gemini".equals(type)) {
+                log.warn("Configuration is null for provider is still gemini");
+                GeminiConfiguration geminiConfig = mapper.convertValue(configMap, GeminiConfiguration.class);
+                return new GeminiAiService(
+                    pluginRegistry, jsonSchemaGenerator, versionProvider, instanceService, posthogService, namespaceContextTool, provider.displayName(), listeners, geminiConfig
+                );
+            }
+
+            // All OpenAI-compatible providers (openai, deepseek, minimax, moonshot, qwen, groq, mistral, etc.)
+            if (OpenAiCompatibleProvider.isSupported(type)) {
+                OpenAiConfiguration openAiConfig = mapper.convertValue(configMap, OpenAiConfiguration.class);
+                openAiConfig = OpenAiConfiguration.withProviderDefaults(openAiConfig, type);
+                return new OpenAiAiService(
+                    pluginRegistry, jsonSchemaGenerator, versionProvider, instanceService, posthogService, namespaceContextTool, provider.displayName(), listeners, openAiConfig
+                );
+            }
+
+            throw new IllegalArgumentException(
+                "Unsupported AI provider type: '" + type + "'. Supported types: gemini, " + OpenAiCompatibleProvider.supportedTypes() + "."
             );
+        } catch (IllegalArgumentException e) {
+            throw e;
         } catch (Exception e) {
             log.error("Failed to create AI service for provider {}: {}", provider.id(), e.getMessage());
             return null;
